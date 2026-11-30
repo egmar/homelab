@@ -1,0 +1,36 @@
+# Terraform / OpenTofu working dirs and state (lock files are committed)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+crash.*.log
+
+# Local variable files may contain secrets (API tokens, k3s token)
+*.tfvars
+*.tfvars.json
+*.tfvars.*
+!terraform.tfvars.example
+
+# Kubernetes admin credentials retrieved from the cluster
+kubeconfig
+kubeconfig.*
+
+# Claude AI files
+.claude/
+*.claude
+thoughts/
+
+# Ignore local binaries
+bin/
+
+# Ignore local files
+*.local
+
+# Ignore IDE files
+.idea/
+*.swp
+
+# Environment files
+.env
+.envrc

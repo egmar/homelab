@@ -1,0 +1,170 @@
+# ============================================================================
+# Example values for the homelab environment. Copy to terraform.tfvars (gitignored)
+# in this directory, or export the corresponding TF_VAR_* environment variables:
+#   cp terraform.tfvars.example terraform.tfvars
+# ============================================================================
+
+# --- Proxmox connection -----------------------------------------------------
+# Base API URL only - do NOT append /api2/json.
+pm_api_url          = "https://192.168.1.10:8006/"
+pm_api_token_id     = "terraform@pam!homelab"
+pm_api_token_secret = "change-me"
+pm_tls_insecure     = true
+
+# --- Proxmox targets --------------------------------------------------------
+pm_node_name             = "pve"
+pm_vm_datastore_id       = "local-lvm"
+# Enable Import on this datastore in Datacenter > Storage.
+pm_image_datastore_id    = "local"
+# Enable Snippets on this datastore in Datacenter > Storage.
+pm_snippets_datastore_id = "local"
+pm_bridge                = "vmbr1" # ingress/egress bridge; net0 uses static IPv4
+vm_disk_ssd              = true
+vm_cpu_type              = "host"
+# pm_vlan_tag             = null
+
+# --- Cloud image -------------------------------------------------------------
+# Proxmox downloads the image server-side through the API.
+cloud_image_url = "https://cloud-images.ubuntu.com/releases/24.04/release/ubuntu-24.04-server-cloudimg-amd64.img"
+
+# --- Cluster-wide guest settings --------------------------------------------
+domain     = "lab.example.com"
+dns_domain = "lab.example.com"
+# Static external NICs must use the external DNS resolver explicitly.
+dns_servers         = ["192.0.2.1"]
+ssh_user            = "ubuntu"
+ssh_authorized_keys = ["ssh-ed25519 AAAAC3NzaC... user@host"]
+
+# --- k3s cluster ------------------------------------------------------------
+# Pin every HA server to the same release. Change this deliberately to upgrade.
+k3s_version = "v1.37.2+k3s1"
+# For a single-server cluster, k3s_version may be null to follow this channel.
+k3s_channel = "stable"
+# Generate once with `openssl rand -hex 32`; do not rotate it on later applies.
+k3s_token = "change-me-openssl-rand-hex-32"
+
+# The joining servers/workers use this API VIP; kube-vip owns it on the mgmt nodes.
+k3s_api_endpoint = "192.0.2.100"
+
+# Reserve both VIPs outside the external DHCP pool and create the DNS records:
+#   k8s.lab.example.com -> 192.0.2.100
+#   *.apps.lab.example.com -> 192.0.2.101
+kube_vip_version         = "v1.3.2"
+kube_vip_api_address     = "192.0.2.100"
+kube_vip_ingress_address = "192.0.2.101"
+k8s_api_hostname         = "k8s.lab.example.com"
+
+k3s_bootstrap_node = "k3s-server-01"
+k3s_cluster_init   = true
+
+# k3s_tls_sans    = []
+# k3s_server_args = "--disable=traefik" # applied identically to every server
+# k3s_agent_args  = ""
+
+# --- Nodes ------------------------------------------------------------------
+# Canonical roles:
+#   mixed  = K3s server + agent; use three mixed nodes for embedded-etcd HA.
+#   worker = K3s agent only.
+#   master = experimental control-plane-only server, valid only without HA.
+# Legacy aliases "server" and "agent" normalize to "mixed" and "worker".
+#
+# net0 uses pm_bridge with a static external IPv4 address. net1 attaches to the
+# Proxmox SDN vnet "internal" and carries the K3s cluster address. K3s uses
+# k3s_node_ip, not the external address, for node identity. Only net0 has a
+# default route, so net1's ipv4_gateway remains null. Exclude .20-.24 and the
+# .100/.101 VIPs from the external DHCP pool.
+nodes = {
+  "k3s-server-01" = {
+    role         = "mixed"
+    vm_id        = 9100
+    ipv4_address = "192.0.2.20/24"
+    ipv4_gateway = "192.0.2.1"
+    k3s_node_ip  = "198.51.100.10"
+    cpu_cores    = 2
+    memory_mb    = 4096
+    disk_size_gb = 32
+
+    additional_interfaces = {
+      net1 = {
+        bridge       = "internal"
+        ipv4_address = "198.51.100.10/24"
+        ipv4_gateway = null
+      }
+    }
+  }
+  "k3s-server-02" = {
+    role         = "mixed"
+    vm_id        = 9101
+    ipv4_address = "192.0.2.21/24"
+    ipv4_gateway = "192.0.2.1"
+    k3s_node_ip  = "198.51.100.11"
+    cpu_cores    = 2
+    memory_mb    = 4096
+    disk_size_gb = 32
+
+    additional_interfaces = {
+      net1 = {
+        bridge       = "internal"
+        ipv4_address = "198.51.100.11/24"
+        ipv4_gateway = null
+      }
+    }
+  }
+  "k3s-server-03" = {
+    role         = "mixed"
+    vm_id        = 9102
+    ipv4_address = "192.0.2.22/24"
+    ipv4_gateway = "192.0.2.1"
+    k3s_node_ip  = "198.51.100.12"
+    cpu_cores    = 2
+    memory_mb    = 4096
+    disk_size_gb = 32
+
+    additional_interfaces = {
+      net1 = {
+        bridge       = "internal"
+        ipv4_address = "198.51.100.12/24"
+        ipv4_gateway = null
+      }
+    }
+  }
+
+  "k3s-agent-01" = {
+    role               = "worker"
+    vm_id              = 9110
+    ipv4_address       = "192.0.2.23/24"
+    ipv4_gateway       = "192.0.2.1"
+    k3s_node_ip        = "198.51.100.20"
+    cpu_cores          = 6
+    memory_mb          = 16384
+    memory_floating_mb = 4096 # balloon floor; control-plane memory stays fixed
+    disk_size_gb       = 48
+
+    additional_interfaces = {
+      net1 = {
+        bridge       = "internal"
+        ipv4_address = "198.51.100.20/24"
+        ipv4_gateway = null
+      }
+    }
+  }
+  "k3s-agent-02" = {
+    role               = "worker"
+    vm_id              = 9111
+    ipv4_address       = "192.0.2.24/24"
+    ipv4_gateway       = "192.0.2.1"
+    k3s_node_ip        = "198.51.100.21"
+    cpu_cores          = 6
+    memory_mb          = 16384
+    memory_floating_mb = 4096
+    disk_size_gb       = 48
+
+    additional_interfaces = {
+      net1 = {
+        bridge       = "internal"
+        ipv4_address = "198.51.100.21/24"
+        ipv4_gateway = null
+      }
+    }
+  }
+}

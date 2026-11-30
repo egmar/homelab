@@ -1,0 +1,90 @@
+#cloud-config
+hostname: ${hostname}
+fqdn: ${fqdn}
+manage_etc_hosts: true
+ssh_pwauth: false
+disable_root: true
+
+users:
+  - default
+  - name: ${ssh_user}
+    groups: [sudo]
+    shell: /bin/bash
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    lock_passwd: true
+    ssh_authorized_keys:
+%{ for key in ssh_authorized_keys ~}
+      - ${key}
+%{ endfor ~}
+
+package_update: true
+packages:
+  - qemu-guest-agent
+  - curl
+  - ca-certificates
+  - open-iscsi
+  - systemd-timesyncd
+
+write_files:
+  - path: /etc/rancher/k3s/config.yaml
+    owner: root:root
+    permissions: "0600"
+    content: |
+      ${k3s_config_json}
+%{ for name, content in k3s_manifests ~}
+  - path: /var/lib/rancher/k3s/server/manifests/${name}
+    owner: root:root
+    permissions: "0600"
+    content: |
+      ${indent(6, content)}
+%{ endfor ~}
+
+runcmd:
+  - systemctl enable --now qemu-guest-agent
+  - timedatectl set-ntp true
+%{ if k3s_wait_url != "" ~}
+  - |
+    echo "Waiting for the K3s registration endpoint at ${k3s_wait_url}"
+    reachable=false
+    for i in $(seq 1 120); do
+      if curl --insecure --silent --show-error --connect-timeout 5 --max-time 5 --output /dev/null "${k3s_wait_url}/ping"; then
+        reachable=true
+        break
+      fi
+      sleep 5
+    done
+    if [ "$reachable" != true ]; then
+      echo "Registration endpoint is not reachable yet; installing K3s anyway so its service can keep retrying" >&2
+    fi
+%{ endif ~}
+  - |
+    installed=false
+    for i in 1 2 3; do
+      echo "Installing K3s (attempt $i of 3)"
+      if curl --fail --silent --show-error --location --retry 3 --retry-delay 5 --connect-timeout 15 --max-time 120 --output /tmp/k3s-install.sh https://get.k3s.io; then
+        if ${k3s_install_cmd}; then
+          installed=true
+          break
+        fi
+      fi
+      sleep 10
+    done
+    rm -f /tmp/k3s-install.sh
+    if [ "$installed" != true ]; then
+      echo "K3s installation failed after 3 attempts" >&2
+      exit 1
+    fi
+%{ if k3s_mode == "server" ~}
+  - |
+    echo "Waiting for the local K3s API to become ready"
+    for i in $(seq 1 60); do
+      if /usr/local/bin/k3s kubectl get --raw=/readyz >/dev/null 2>&1; then
+        exit 0
+      fi
+      sleep 5
+    done
+    echo "K3s is installed but the local API is not ready; inspect journalctl -u k3s" >&2
+    exit 1
+%{ else ~}
+  - systemctl is-active --quiet k3s-agent
+%{ endif ~}

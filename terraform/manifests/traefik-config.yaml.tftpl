@@ -1,0 +1,14 @@
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    nodeSelector:
+      node-pool: apps
+    service:
+      annotations:
+        kube-vip.io/loadbalancerIPs: "${ingress_address}"
+      spec:
+        externalTrafficPolicy: Cluster
